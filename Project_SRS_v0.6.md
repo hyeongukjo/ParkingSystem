@@ -5,7 +5,7 @@
 | 항목       | 내용                                            |
 | ---------- | ----------------------------------------------- |
 | 프로젝트명 | Java 기반 2D 주차장 관리 시스템 (ParkingSystem) |
-| 문서 | 1차 제출본 (v0.5) |
+| 문서 | 1차 제출본 이후 수정본 (v0.6) |
 | 백엔드     | 박준후 (2024245122)                             |
 | 프론트엔드 | 조현국 (2021240487)                             |
 | GitHub     | https://github.com/hyeongukjo/ParkingSystem     |
@@ -55,7 +55,7 @@
 | --- | --- |
 | 상단 헤더 | 프로그램명, 범례(빈자리·사용 중·선택/배정), 현재 날짜와 시각 |
 | 주차장 맵 (좌측) | A~D 구역 40개 공간, 차로, 입구(IN)·출구(OUT) 차단봉, 화단을 탑다운 방식으로 렌더링. 차량 클릭 시 상세 말풍선 표시 |
-| 실시간 현황 (우측 상단) | 점유율(%), 사용 중/전체 공간 수, 공간 1개당 1칸으로 표시하는 점유 막대, 빈자리 수, 오늘 매출 |
+| 실시간 현황 (우측 상단) | 점유율(%), 사용 중/전체 공간 수, 공간 1개당 1칸으로 표시하는 점유 막대, 빈자리 수 |
 | 입력 영역 (우측 중앙) | 차량번호 입력창, 차종 선택(승용·트럭·이륜), 입차·출차·검색 버튼, 입력 오류 안내 문구 |
 | 최근 입출차 (우측 하단) | 최근 입차·출차 기록 최대 5건 (차량번호, 차종, 시각, 출차 요금) |
 
@@ -72,7 +72,7 @@
 | FR-07 | 주차 요금             | 입차 시각과 출차 시각의 차이를 기준으로 최초 30분 1,000원, 이후 10분당 500원(10분 미만 올림)으로 계산한다. 모든 차종에 동일한 요금 정책을 적용한다(2.4). 출차 시 이용 시간과 최종 요금을 표시한다.          |
 | FR-08 | 차량 검색             | 사이드바 입력창에 차량번호를 입력하고 검색 버튼을 누르면 현재 주차 중인 차량과 해당 공간을 찾아 주차장 맵에서 강조하고 상세 말풍선을 표시한다. 검색 결과가 없으면 사용자에게 안내한다. |
 | FR-09 | 차량 상세 조회        | 주차된 차량을 클릭하면 번호판, 입차 시각, 경과 시간, 예상 요금을 말풍선으로 표시한다. 말풍선에서 해당 차량의 출차를 요청할 수 있다.                                  |
-| FR-10 | 주차 현황             | 전체 공간 수, 사용 중인 공간 수, 빈 공간 수, 점유율 및 오늘 매출(`getHistory()` 중 당일 출차 기록의 요금 합계)을 사이드바에 표시한다. 입·출차에 따라 갱신한다. |
+| FR-10 | 주차 현황             | 전체 공간 수, 사용 중인 공간 수, 빈 공간 수 및 점유율을 사이드바에 표시한다. 입·출차에 따라 갱신한다. |
 | FR-11 | 최근 입·출차 기록 | 프론트엔드는 `getSlots()`에서 현재 주차 중인 차량의 입차 기록을, `getHistory()`에서 출차가 완료된 차량의 입차 및 출차 기록을 가져와 최신순으로 최대 5건을 사이드바에 표시한다. |
 | FR-12 | 기록 저장 및 복원     | 완료된 출차 기록(차량번호, 입차 시각, 출차 시각, 요금 등)과 현재 주차 상태(공간 식별자, 차량번호, 차종, 입차 시각)를 입·출차가 일어날 때마다 파일에 저장한다. 프로그램 재실행 시 주차 상태를 복원하고 완료된 기록을 조회할 수 있어야 한다. |
 | FR-13 | 오류 안내             | 입력 형식 오류, 중복 입차, 만차, 미등록 차량 출차 등의 상황을 사용자에게 안내한다. 실패한 요청은 정상적인 주차 상태를 변경하지 않는다. |
@@ -281,7 +281,7 @@ public interface ParkingService {
 
 ### 5.4 차량 이동 경로
 
-이동 경로는 백엔드와 무관한 프론트엔드 내부 사항으로, 공간 식별자를 기준으로 `SlotLayout`에서 계산한다.
+이동 경로는 백엔드와 무관한 프론트엔드 내부 사항으로, 공간 식별자를 기준으로 `LotPanel`에서 계산한다.
 
 - 입차: 입구(1차로 좌측) → 좌측 통로 → 해당 구역 차로(A·B 구역은 1차로, C·D 구역은 2차로) → 배정 공간
 - 출차: 주차 공간 → 해당 구역 차로 → 좌측 통로 → 출구(2차로 좌측)
@@ -332,7 +332,7 @@ flowchart LR
 
 ## 7. UML Class Diagram
 
-차량은 상속 구조로 표현하고, 프론트엔드 및 백엔드는 ParkingService를 통해 연동한다.
+차량은 상속 구조로 표현하고, 프론트엔드 및 백엔드는 ParkingService를 통해 연동한다. 프론트엔드는 화면 단위(메인 창, 주차장, 사이드바)로 3개 클래스를 두며, 주차장 그리기에만 쓰이는 좌표 계산, 스프라이트, 애니메이션 기능은 별도 클래스로 나누지 않고 `LotPanel`의 private 메서드와 필드로 둔다.
 
 ```mermaid
 ---
@@ -361,16 +361,22 @@ classDiagram
     }
     class LotPanel {
         -List~SlotInfo~ slots
-        -SlotLayout layout
-        -SpriteFactory sprites
-        -AnimationController animator
+        -Map~String, Rectangle~ slotBounds
+        -Map~VehicleType, BufferedImage~ spriteCache
+        -Timer animationTimer
+        -List~Point~ animationPath
         -String selectedSlotId
         +updateSlots(List~SlotInfo~ slots) void
         +highlight(String slotId) void
         +showDetail(SlotInfo info) void
         +playEnter(String slotId, VehicleType type, Runnable onFinish) void
         +playExit(String slotId, VehicleType type, Runnable onFinish) void
+        +isAnimating() boolean
         #paintComponent(Graphics g) void
+        -findSlotAt(Point p) String
+        -getEntryPath(String slotId) List~Point~
+        -getExitPath(String slotId) List~Point~
+        -getSprite(VehicleType type) BufferedImage
     }
     class SidebarPanel {
         -JTextField plateField
@@ -378,33 +384,11 @@ classDiagram
         -JButton enterButton
         -JButton exitButton
         -JButton searchButton
-        +updateSummary(List~SlotInfo~ slots, List~Receipt~ history) void
+        +updateSummary(List~SlotInfo~ slots) void
         +updateRecentLogs(List~SlotInfo~ slots, List~Receipt~ history) void
         +isValidPlate(String plate) boolean
         +showInputError(String message) void
         +setInputEnabled(boolean enabled) void
-    }
-    class SlotLayout {
-        -Map~String, Rectangle~ slotBounds
-        +getBounds(String slotId) Rectangle
-        +getCenter(String slotId) Point
-        +findSlotAt(Point p) String
-        +getEntryPath(String slotId) List~Point~
-        +getExitPath(String slotId) List~Point~
-    }
-    class SpriteFactory {
-        -Map~VehicleType, BufferedImage~ cache
-        +getSprite(VehicleType type) BufferedImage
-    }
-    class AnimationController {
-        -Timer timer
-        -List~Point~ path
-        -double progress
-        -VehicleType type
-        +start(List~Point~ path, VehicleType type, Runnable onFinish) void
-        +isRunning() boolean
-        +getPosition() Point
-        +getAngle() double
     }
 
         class ParkingService {
@@ -534,10 +518,6 @@ classDiagram
 
     ParkingFrame *-- LotPanel
     ParkingFrame *-- SidebarPanel
-    LotPanel --> SlotLayout
-    LotPanel --> SpriteFactory
-    LotPanel *-- AnimationController
-    AnimationController --> SlotLayout
 
     ParkingFrame --> ParkingService
     ParkingService <|.. MockParkingService
@@ -567,7 +547,7 @@ classDiagram
     LotPanel ..> SlotInfo
     SidebarPanel ..> SlotInfo
     SidebarPanel ..> Receipt
-    SpriteFactory ..> VehicleType
+    LotPanel ..> VehicleType
 ```
 
 ### 7.1 주요 클래스의 역할
@@ -575,11 +555,8 @@ classDiagram
 | 클래스                 | 역할                                                                      |
 | ---------------------- | ------------------------------------------------------------------------- |
 | ParkingFrame           | 메인 창, 패널 배치, ParkingService 주입 및 호출, 결과 및 오류 표시        |
-| LotPanel               | Graphics2D 기반 주차장 렌더링, 차량 클릭 처리, 상세 말풍선 표시           |
-| SidebarPanel           | 실시간 현황, 입력 영역(입차·출차·검색), 최근 입출차 기록 표시             |
-| SlotLayout             | 공간 식별자(A-01 등)와 화면 좌표 매핑, 입·출차 이동 경로 계산             |
-| SpriteFactory          | 차종별 도트 스프라이트 생성 및 캐싱 (VehicleType → 이미지)                |
-| AnimationController    | Swing Timer를 이용한 입·출차 차량 좌표 갱신                               |
+| LotPanel               | Graphics2D 기반 주차장 렌더링, 공간 식별자와 화면 좌표 매핑, 입·출차 이동 경로 계산, 차종별 도트 스프라이트 생성, Swing Timer 기반 이동 애니메이션, 차량 클릭 처리 및 상세 말풍선 표시 |
+| SidebarPanel           | 실시간 현황, 입력 영역(입차·출차·검색) 및 입력 형식 검증, 최근 입출차 기록 표시 |
 | ParkingService | 프론트엔드와 백엔드 사이의 공용 인터페이스 |
 | ParkingServiceImpl | 입·출차, 빈 공간 자동 배정, 중복 검사, 차량 검색, 현황 및 기록 조회 처리. Clock을 이용한 현재 시각 관리 |
 | MockParkingService | 실제 백엔드 완성 전 동일 인터페이스를 이용한 화면 검증 |
@@ -615,7 +592,7 @@ classDiagram
 
 | 담당       | 이름           | 주요 개발 내용                                                                                                                                                                                                   |
 | ---------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 프론트엔드 | 조현국         | GUI, Graphics2D 커스텀 렌더링, 차종별 도트 스프라이트, 사이드바 입력창(입차·출차·검색) 및 입력 형식 검증 안내, 입·출차 이동 애니메이션, 상세 말풍선, 현황·오늘 매출·최근 기록 표시, 주차 공간 식별자와 화면 좌표 매핑, Mock 구현체를 통한 화면 검증 |
+| 프론트엔드 | 조현국         | GUI, Graphics2D 커스텀 렌더링, 차종별 도트 스프라이트, 사이드바 입력창(입차·출차·검색) 및 입력 형식 검증 안내, 입·출차 이동 애니메이션, 상세 말풍선, 현황·최근 기록 표시, 주차 공간 식별자와 화면 좌표 매핑, Mock 구현체를 통한 화면 검증 |
 | 백엔드     | 박준후         | Vehicle 상속 구조, ParkingSlot 관리, 입·출차 및 빈 공간 자동 배정, 중복 검사, 요금 계산, 차량 검색, 주차 현황, 기록 저장, ParkingService 실제 구현체                                        |
 | 공동       | 조현국, 박준후 | 요구사항 및 클래스 설계, 공유 데이터와 인터페이스 규격 정의, 주차 공간 식별자 및 배정 정책 협의, GitHub 기반 코드 통합, 기능 검증 및 오류 수정, 문서와 발표 준비                                                 |
 
@@ -636,3 +613,4 @@ classDiagram
 | v0.3 | 2026.11.27 | 프로젝트 개요 수정, 최근 입·출차 기록 조회 및 표시 방식 개선(FR-11, 4.5), 주차 공간 배정 규칙과 추후 협의 사항 간 불일치 수정, 확정된 협의 항목 제거 |
 | v0.4 | 2026.11.27 | 요금 정책 확정 및 계산 예시 추가(2.4, FR-07), `Clock` 주입 방식 명시, 현재 주차 상태 저장·복원 확정 및 `parking_state.csv` 형식 추가(1.2, FR-12, NFR-06, 4.5, 8.1), 프론트엔드 클래스 필드·메서드 구체화(7장), 협의 사항 갱신 |
 | v0.5 | 2026.11.27 | Vehicle 상속 구조 개선 및 데이터 규격 수정(4.2), CSV 요금 예시 수정(4.5), 백엔드 클래스의 주요 필드 및 메서드 구체화와 다중성 추가(7장), 주요 클래스 역할 및 파일 저장 예외 처리 보완 |
+| v0.6 | 2026.11.30 | 핵심 기능 중심으로 범위 정리: 오늘 매출 표시 제외(1.4, FR-10), 프론트엔드 클래스를 6개에서 3개로 통합(`SlotLayout`·`SpriteFactory`·`AnimationController`를 `LotPanel`로 통합, 5.4·7장·7.1), 역할 분담 갱신 |
