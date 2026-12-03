@@ -1,6 +1,8 @@
-
 package backend;
 
+
+import java.nio.file.StandardOpenOption;
+import api.Receipt;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,6 +18,9 @@ public class HistoryRepository {
 
     private static final String STATE_HEADER =
             "slotId,plate,type,entryTime";
+    
+    private static final String HISTORY_HEADER =
+            "plate,type,slotId,entryTime,exitTime,durationMinutes,fee";
 
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss");
@@ -63,6 +68,68 @@ public class HistoryRepository {
         replaceFile(statePath,
                 csv.toString().getBytes(StandardCharsets.UTF_8));
     }
+    
+
+ // 출차 기록과 변경된 주차 상태를 함께 저장
+ public void saveExit(Receipt receipt,
+                      List<ParkingSlot> slots)
+         throws IOException {
+
+     // 저장 실패에 대비하여 기존 출차 기록 백업
+     byte[] previous = Files.notExists(historyPath)
+             ? null : Files.readAllBytes(historyPath);
+
+     StringBuilder csv = new StringBuilder();
+
+     // 파일이 없거나 비어 있는 경우에만 헤더 추가
+     if (previous == null || previous.length == 0) {
+         csv.append(HISTORY_HEADER).append('\n');
+     }
+
+     // 출차 결과를 CSV 형식으로 변환
+     csv.append(receipt.getPlate()).append(',')
+        .append(receipt.getType().name()).append(',')
+        .append(receipt.getSlotId()).append(',')
+        .append(receipt.getEntryTime()
+                .format(TIME_FORMAT)).append(',')
+        .append(receipt.getExitTime()
+                .format(TIME_FORMAT)).append(',')
+        .append(receipt.getDurationMinutes()).append(',')
+        .append(receipt.getFee()).append('\n');
+
+     try {
+
+         // 기존 출차 기록 뒤에 새로운 기록 추가
+         Files.writeString(historyPath, csv,
+                 StandardCharsets.UTF_8,
+                 StandardOpenOption.CREATE,
+                 StandardOpenOption.APPEND);
+
+         // 출차 후의 현재 주차 상태 저장
+         saveState(slots);
+
+     } catch (IOException e) {
+
+         // 저장 실패 시 기존 출차 기록 복구
+         try {
+
+             if (previous == null) {
+                 Files.deleteIfExists(historyPath);
+
+             } else {
+                 replaceFile(historyPath, previous);
+             }
+
+         } catch (IOException rollbackError) {
+
+             // 복구 과정에서 발생한 오류도 함께 전달
+             e.addSuppressed(rollbackError);
+         }
+
+         throw e;
+     }
+ }
+
 
     // 임시 파일에 먼저 저장한 뒤 기존 파일을 교체
     private void replaceFile(Path target, byte[] data)

@@ -240,19 +240,25 @@ public class ParkingServiceImpl implements ParkingService {
                     "주차 요금 계산에 실패했습니다.", e);
         }
 
-        // 차량이 출차한 상태로 변경
+     // 차량이 출차한 상태로 변경
         slot.releaseVehicle();
 
         try {
-            repository.saveState(slots);
+            repository.saveExit(receipt, slots);
 
         } catch (IOException e) {
 
             // 저장 실패 시 기존 차량을 다시 배정
             slot.assignVehicle(vehicle);
 
+            // 추가적인 파일 복구 및 정리 오류가 있으면
+            // 이후 입·출차를 제한하여 데이터 손상 방지
+            if (e.getSuppressed().length > 0) {
+                storageAvailable = false;
+            }
+
             throw new ParkingException(
-                    "출차 상태 저장에 실패했습니다.", e);
+                    "출차 기록 및 주차 상태 저장에 실패했습니다.", e);
         }
 
         // 저장 성공 후 출차 기록 등록
