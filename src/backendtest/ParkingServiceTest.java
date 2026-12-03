@@ -1,6 +1,10 @@
-
 package backendtest;
 
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import api.Receipt;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -18,7 +22,8 @@ import backend.ParkingServiceImpl;
 
 public class ParkingServiceTest {
 
-    public static void main(String[] args) throws ParkingException {
+	public static void main(String[] args)
+	        throws ParkingException, IOException {
 
         // 테스트 시작 시각을 오전 10시로 설정
         TestClock clock = new TestClock(
@@ -26,7 +31,20 @@ public class ParkingServiceTest {
                         Instant.parse("2026-12-02T01:00:00Z")),
                 ZoneId.of("Asia/Seoul"));
 
-        ParkingService service = new ParkingServiceImpl(clock);
+        Path directory =
+                Files.createTempDirectory("parking-service-test-");
+
+        // 테스트 종료 후 임시 파일 및 폴더 삭제
+        directory.toFile().deleteOnExit();
+
+        directory.resolve("parking_state.csv")
+                .toFile().deleteOnExit();
+
+        directory.resolve("parking_history.csv")
+                .toFile().deleteOnExit();
+
+        ParkingService service =
+                new ParkingServiceImpl(clock, directory);
         List<SlotInfo> initialSlots = service.getSlots();
 
         // 1. 전체 주차 공간 수 검사
@@ -169,12 +187,82 @@ public class ParkingServiceTest {
                 && service.findByPlate("88바8888").isEmpty(),
                 "만차 실패 후 상태 유지");
 
-        // 19. 출차 기록 초기 상태 검사
-        check(service.getHistory().isEmpty(),
-                "초기 출차 기록 없음");
 
-        System.out.println(
-                "전체 입차 및 차량 조회 테스트 통과");
+     // 19. 출차 기록 초기 상태 검사
+     check(service.getHistory().isEmpty(),
+             "초기 출차 기록 없음");
+
+     // 20. 정상 출차 및 최종 요금 검사
+     Receipt receipt = service.exit("12가 3456");
+
+     check("12가3456".equals(receipt.getPlate())
+             && receipt.getType() == VehicleType.CAR
+             && "A-01".equals(receipt.getSlotId())
+             && LocalDateTime.of(2026, 12, 2, 10, 0)
+                     .equals(receipt.getEntryTime())
+             && LocalDateTime.of(2026, 12, 2, 11, 0)
+                     .equals(receipt.getExitTime())
+             && receipt.getDurationMinutes() == 60
+             && receipt.getFee() == 2500,
+             "정상 출차 및 최종 요금");
+
+     // 21. 출차 후 공간 해제 검사
+     check(service.findByPlate("12가3456").isEmpty()
+             && !service.getSlots().get(0).isOccupied(),
+             "출차 후 공간 해제");
+
+     // 22. 출차 기록 등록 검사
+     check(service.getHistory().size() == 1
+             && service.getHistory().get(0) == receipt,
+             "출차 기록 등록");
+
+     // 23. 이미 출차한 차량의 재출차 요청
+     try {
+         service.exit("12가3456");
+
+         throw new AssertionError(
+                 "미등록 차량 출차 실패");
+
+     } catch (ParkingException e) {
+
+         check(service.getHistory().size() == 1,
+                 "미등록 차량 출차 거부");
+     }
+
+     // 24. 출차로 해제된 공간에 차량 재배정
+     check("A-01".equals(service.enter(
+             "88바8888", VehicleType.CAR).getSlotId()),
+             "해제 공간 재배정");
+
+     // 25. 최근 출차 시각순 기록 검사
+     clock.advanceMinutes(10);
+
+     Receipt second = service.exit("34나5678");
+
+     check(second.getDurationMinutes() == 70
+             && second.getFee() == 3000
+             && service.getHistory().get(0) == second,
+             "최근 출차 시각순 기록");
+
+     // 26. 입차 시각보다 이전인 출차 시각 검사
+     clock.advanceMinutes(-130);
+
+     try {
+         service.exit("56다7890");
+
+         throw new AssertionError(
+                 "역순 시각 출차 검사 실패");
+
+     } catch (ParkingException e) {
+
+         check(service.findByPlate("56다7890").isPresent()
+                 && service.getHistory().size() == 2,
+                 "역순 시각 출차 거부 및 상태 유지");
+     }
+
+     System.out.println(
+             "전체 입·출차 및 차량 조회 테스트 통과");
+
     }
 
     // 예상 결과와 실제 결과 비교

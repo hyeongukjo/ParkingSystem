@@ -1,10 +1,12 @@
 package backend;
 
 
-
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -17,26 +19,50 @@ import api.SlotInfo;
 import api.VehicleType;
 
 
-
 /**
- * 주차장 전체의 입차 및 조회 기능을 관리하는 클래스
+ * 주차장 전체의 입차, 출차 및 조회 기능을 관리하는 클래스
  */
 public class ParkingServiceImpl implements ParkingService {
 
     private final List<ParkingSlot> slots = new ArrayList<>();
     private final List<Receipt> history = new ArrayList<>();
     private final FeeCalculator feeCalculator = new FeeCalculator();
+
     private final Clock clock;
+    private final HistoryRepository repository;
+    private boolean storageAvailable;
 
     public ParkingServiceImpl(Clock clock) {
+        this(clock, Path.of("."));
+    }
+
+    public ParkingServiceImpl(Clock clock, Path directory) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        repository = new HistoryRepository(directory);
+
         initializeSlots();
+
+        storageAvailable = repository.isFreshStorage();
+    }
+
+    // 현재 시각을 초 단위까지 반환
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock).withNano(0);
+    }
+
+    // 파일 저장 가능 여부 확인
+    private void ensureStorageAvailable() throws ParkingException {
+        if (!storageAvailable) {
+            throw new ParkingException(
+                    "저장 파일을 확인해야 입·출차할 수 있습니다.");
+        }
     }
 
     // 주차 공간 40개를 식별자 순서대로 생성
     private void initializeSlots() {
         for (char zone = 'A'; zone <= 'D'; zone++) {
             for (int number = 1; number <= 10; number++) {
+
                 String slotId = String.format(
                         Locale.ROOT, "%c-%02d", zone, number);
 
@@ -47,10 +73,11 @@ public class ParkingServiceImpl implements ParkingService {
 
     // 차량번호에 포함된 공백 제거
     private String normalizePlate(String plate) {
-        return plate == null ? "" : plate.replaceAll("(?U)\\s+", "");
+        return plate == null ? ""
+                : plate.replaceAll("(?U)\\s+", "");
     }
 
-    // 공백을 제거한 차량번호의 형식 검사
+    // 차량번호 형식 검사
     private boolean isValidPlate(String plate) {
         return plate.matches("[0-9]{2,3}[가-힣][0-9]{4}");
     }
@@ -68,7 +95,7 @@ public class ParkingServiceImpl implements ParkingService {
         return Optional.empty();
     }
 
-    // 식별자 순서상 가장 앞에 있는 빈 공간 검색
+    // 가장 앞에 있는 빈 주차 공간 검색
     private Optional<ParkingSlot> findEmptySlot() {
         for (ParkingSlot slot : slots) {
             if (!slot.isOccupied()) {
@@ -98,7 +125,7 @@ public class ParkingServiceImpl implements ParkingService {
         }
     }
 
-    // 내부 주차 공간을 프론트엔드 전달용 데이터로 변환
+    // 내부 주차 공간을 조회용 데이터로 변환
     private SlotInfo toSlotInfo(ParkingSlot slot, LocalDateTime now) {
 
         if (!slot.isOccupied()) {
@@ -108,68 +135,138 @@ public class ParkingServiceImpl implements ParkingService {
         Vehicle vehicle = slot.getVehicle();
         LocalDateTime entryTime = vehicle.getEntryTime();
 
-        // 시스템 시각이 입차 시각보다 이전이면 조회 시간은 0분으로 표시
         long elapsedMinutes = now.isBefore(entryTime) ? 0
                 : feeCalculator.calculateMinutes(entryTime, now);
 
-        long estimatedFee = feeCalculator.calculateFee(elapsedMinutes);
+        long estimatedFee =
+                feeCalculator.calculateFee(elapsedMinutes);
 
         return new SlotInfo(slot.getSlotId(), vehicle.getPlate(),
-                vehicle.getType(), entryTime, elapsedMinutes, estimatedFee);
+                vehicle.getType(), entryTime,
+                elapsedMinutes, estimatedFee);
     }
 
-    // 차량 입차 처리 (현재는 메모리에만 저장)
+    // 차량 입차 처리
     @Override
     public SlotInfo enter(String plate, VehicleType type)
             throws ParkingException {
 
+        ensureStorageAvailable();
+
         String normalizedPlate = normalizePlate(plate);
 
-        // 차량번호 형식 검사
         if (!isValidPlate(normalizedPlate)) {
             throw new ParkingException(
                     "차량번호 형식이 올바르지 않습니다.");
         }
 
-        // 차종 선택 여부 검사
         if (type == null) {
             throw new ParkingException("차종을 선택해 주세요.");
         }
 
-        // 중복 입차 검사
         if (findSlotByPlate(normalizedPlate).isPresent()) {
-            throw new ParkingException("이미 주차 중인 차량입니다.");
+            throw new ParkingException(
+                    "이미 주차 중인 차량입니다.");
         }
 
-        // 빈 공간 검색 및 만차 검사
         ParkingSlot slot = findEmptySlot().orElseThrow(
                 () -> new ParkingException("주차장이 만차입니다."));
 
-        // 현재 입차 시각 기록 및 차량 객체 생성
-        LocalDateTime entryTime = LocalDateTime.now(clock);
+        LocalDateTime entryTime = now();
 
         Vehicle vehicle = createVehicle(
                 normalizedPlate, type, entryTime);
 
-        // 차량을 주차 공간에 배정
         slot.assignVehicle(vehicle);
 
-        // CSV 저장은 이후 단계에서 추가
+        // 현재 주차 상태를 파일에 저장
+        try {
+            repository.saveState(slots);
+
+        } catch (IOException e) {
+
+            // 저장 실패 시 차량 배정을 취소
+            slot.releaseVehicle();
+
+            throw new ParkingException(
+                    "주차 상태 저장에 실패했습니다.", e);
+        }
+
         return toSlotInfo(slot, entryTime);
     }
 
-    // 차량 출차 (7단계에서 구현)
+    // 차량 출차 처리
     @Override
     public Receipt exit(String plate) throws ParkingException {
-        throw new ParkingException(
-                "출차 기능은 아직 구현되지 않았습니다.");
+
+        ensureStorageAvailable();
+
+        String normalizedPlate = normalizePlate(plate);
+
+        if (!isValidPlate(normalizedPlate)) {
+            throw new ParkingException(
+                    "차량번호 형식이 올바르지 않습니다.");
+        }
+
+        // 출차할 차량 검색
+        ParkingSlot slot = findSlotByPlate(normalizedPlate)
+                .orElseThrow(() -> new ParkingException(
+                        "주차 중인 차량이 아닙니다."));
+
+        Vehicle vehicle = slot.getVehicle();
+        LocalDateTime exitTime = now();
+
+        Receipt receipt;
+
+        // 주차 시간 및 최종 요금 계산
+        try {
+            long minutes = feeCalculator.calculateMinutes(
+                    vehicle.getEntryTime(), exitTime);
+
+            long fee = feeCalculator.calculateFee(minutes);
+
+            receipt = new Receipt(
+                    vehicle.getPlate(),
+                    vehicle.getType(),
+                    slot.getSlotId(),
+                    vehicle.getEntryTime(),
+                    exitTime,
+                    minutes,
+                    fee);
+
+        } catch (IllegalArgumentException | ArithmeticException e) {
+
+            throw new ParkingException(
+                    "주차 요금 계산에 실패했습니다.", e);
+        }
+
+        // 차량이 출차한 상태로 변경
+        slot.releaseVehicle();
+
+        try {
+            repository.saveState(slots);
+
+        } catch (IOException e) {
+
+            // 저장 실패 시 기존 차량을 다시 배정
+            slot.assignVehicle(vehicle);
+
+            throw new ParkingException(
+                    "출차 상태 저장에 실패했습니다.", e);
+        }
+
+        // 저장 성공 후 출차 기록 등록
+        history.add(receipt);
+
+        return receipt;
     }
 
     // 전체 주차 공간의 현재 상태 반환
     @Override
     public List<SlotInfo> getSlots() {
+
         List<SlotInfo> result = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = now();
 
         for (ParkingSlot slot : slots) {
             result.add(toSlotInfo(slot, now));
@@ -178,7 +275,7 @@ public class ParkingServiceImpl implements ParkingService {
         return List.copyOf(result);
     }
 
-    // 차량번호로 검색하여 상세 조회 정보 반환
+    // 차량번호 검색 및 상세 조회
     @Override
     public Optional<SlotInfo> findByPlate(String plate) {
 
@@ -188,15 +285,20 @@ public class ParkingServiceImpl implements ParkingService {
             return Optional.empty();
         }
 
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = now();
 
         return findSlotByPlate(normalizedPlate)
                 .map(slot -> toSlotInfo(slot, now));
     }
 
-    // 완료된 출차 기록 반환
+    // 완료된 출차 기록을 최근 출차 시각순으로 반환
     @Override
     public List<Receipt> getHistory() {
-        return List.copyOf(history);
+
+        return history.stream()
+                .sorted(Comparator.comparing(
+                        Receipt::getExitTime).reversed())
+                .toList();
     }
 }
+
