@@ -41,7 +41,7 @@
 
 `src/Main.java`를 우클릭하고 `Run As > Java Application`을 선택합니다.
 
-> 현재는 백엔드 개발 중이라 `Main.java`가 임시 구현체인 `MockParkingService`(샘플 차량 포함)로 실행됩니다. 백엔드 완성 후 `ParkingServiceImpl`로 교체합니다.
+> 현재는 실제 백엔드 구현체인 `ParkingServiceImpl`을 사용합니다. 프로그램 실행 시 기존 주차 상태와 출차 기록을 복원하며, 저장 파일이 없으면 빈 주차장으로 시작합니다.
 
 ## 사용 방법
 
@@ -106,4 +106,4 @@ flowchart LR
 ## 문서
 
 - [프로젝트 제안서](Project_proposal/Project_proposal.md)
-- [작업 명세서 (SRS)](Project_SRS_v0.6.md)
+- [작업 명세서 (SRS)](Project_SRS_v0.7.md)
