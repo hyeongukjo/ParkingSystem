@@ -5,7 +5,7 @@
 | 항목       | 내용                                            |
 | ---------- | ----------------------------------------------- |
 | 프로젝트명 | Java 기반 2D 주차장 관리 시스템 (ParkingSystem) |
-| 문서 | 1차 제출본 이후 수정본 (v0.6) |
+| 문서 | 구현 반영본 (v0.7) |
 | 백엔드     | 박준후 (2024245122)                             |
 | 프론트엔드 | 조현국 (2021240487)                             |
 | GitHub     | https://github.com/hyeongukjo/ParkingSystem     |
@@ -33,6 +33,7 @@
 | 지원 차종         | 승용차, 트럭, 이륜차                                              |
 | 데이터 저장       | 완료된 출차 기록(`parking_history.csv`)과 현재 주차 상태(`parking_state.csv`)를 입·출차 시마다 파일에 저장, 재실행 시 복원 |
 | 협업              | GitHub, Eclipse EGit을 이용한 Pull/Commit/Push                    |
+| 테스트            | `backendtest` 패키지의 main 메서드 기반 테스트 5종 (8.2)           |
 
 사용자는 GUI에서 입차 시 차량번호와 차종을, 출차 및 검색 시 차량번호를 입력하여 요청한다.
 
@@ -47,16 +48,16 @@
 
 프론트엔드와 백엔드는 주차 공간 식별자를 기준으로 차량의 위치와 주차 상태를 관리한다. 실제 화면 좌표와 차량 이동 경로는 프론트엔드에서 관리한다.
 
-### 1.4 화면 구성 (초기 UI 설계안)
+### 1.4 화면 구성
 
-![초기 UI 설계안](docs/demo.png)
+![실행 화면](docs/demo.png)
 
 | 영역 | 구성 및 기능 |
 | --- | --- |
 | 상단 헤더 | 프로그램명, 범례(빈자리·사용 중·선택/배정), 현재 날짜와 시각 |
 | 주차장 맵 (좌측) | A~D 구역 40개 공간, 차로, 입구(IN)·출구(OUT) 차단봉, 화단을 탑다운 방식으로 렌더링. 차량 클릭 시 상세 말풍선 표시 |
 | 실시간 현황 (우측 상단) | 점유율(%), 사용 중/전체 공간 수, 공간 1개당 1칸으로 표시하는 점유 막대, 빈자리 수 |
-| 입력 영역 (우측 중앙) | 차량번호 입력창, 차종 선택(승용·트럭·이륜), 입차·출차·검색 버튼, 입력 오류 안내 문구 |
+| 입력 영역 (우측 중앙) | 차량번호 입력창, 차종 선택(승용·트럭·이륜), 입차 등록·출차·검색 버튼, 입력창 아래 안내 문구(오류는 빨간색, 배정 공간·출차 요금 등 처리 결과는 초록색) |
 | 최근 입출차 (우측 하단) | 최근 입차·출차 기록 최대 5건 (차량번호, 차종, 시각, 출차 요금) |
 
 ## 2. 기능적 요구사항 FR (Functional Requirement)
@@ -227,6 +228,10 @@ B-03,34나7812,TRUCK,2026-11-24T10:15:00
 
 프로그램 시작 시 `parking_state.csv`를 읽어 주차 상태를 복원하며, 복원된 차량의 경과 시간과 예상 요금은 기록된 입차 시각을 기준으로 계산한다. 파일이 없으면 빈 주차장으로 시작한다.
 
+**저장 방식**: 두 파일은 같은 폴더에 임시 파일을 먼저 완성한 뒤 원본과 교체하는 방식으로 저장하여, 저장 도중 프로그램이 종료되어도 파일 내용이 반쯤 쓰인 상태로 남지 않도록 한다.
+
+**출차 복구 파일 (`parking_exit.pending`)**: 출차는 두 파일(`parking_history.csv`, `parking_state.csv`)을 모두 바꿔야 하므로, 교체 전에 두 파일의 이전 내용을 복구 파일에 기록하고 두 파일 교체가 끝나면 복구 파일을 삭제한다. 프로그램 시작 시 복구 파일이 남아 있으면 출차 저장이 중간에 멈춘 것으로 보고 두 파일을 이전 상태로 되돌린다. 복구 파일에는 내용 손상 여부를 확인하기 위한 검증값(CRC32)을 함께 기록한다.
+
 `getHistory()`는 출차가 완료된 차량의 기록을 반환한다.
 최근 입·출차 기록은 현재 주차 중인 차량의 입차 기록과 출차가 완료된 차량의 입차 및 출차 기록을 합쳐 최신 시간순으로 최대 5건을 표시한다(FR-11).
 
@@ -268,7 +273,17 @@ public interface ParkingService {
 
 프론트엔드와 백엔드는 공용 인터페이스인 `ParkingService`를 통해 연결한다.
 
-백엔드 개발이 완료되기 전에는 Mock(임시 구현체)을 이용하여 프론트엔드 개발을 진행하며, 백엔드 개발이 완료되면 실제 구현체로 교체하여 프로그램을 통합한다.
+백엔드 개발이 완료되기 전에는 Mock(임시 구현체, `MockParkingService`)을 이용하여 프론트엔드 개발을 진행하였으며, 백엔드 완성 후 프로그램 시작점(`Main`)에서 실제 구현체로 교체하여 통합하였다. 구현체 교체는 `Main`의 생성 코드 한 줄만 바꾸면 되며, 프론트엔드 코드는 수정하지 않는다.
+
+```java
+Clock clock = Clock.systemDefaultZone();
+ParkingServiceImpl service = new ParkingServiceImpl(clock);   // Mock 사용 시: new MockParkingService(clock)
+ParkingFrame frame = new ParkingFrame(service);
+frame.setVisible(true);
+if (service.getStorageError() != null) { /* 저장 파일 오류 경고 창 표시 (8.1) */ }
+```
+
+`getStorageError()`는 시작 시 저장 파일 오류를 안내하기 위해 `ParkingServiceImpl`에만 둔 조회 메서드로, 공용 인터페이스(`ParkingService`)에는 포함하지 않는다. 시연 시에는 `Clock.offset()`으로 시각을 조정한 `Clock`을 주입하여 요금 변화를 확인할 수 있다.
 
 ### 5.3 상태 갱신 규칙
 
@@ -278,6 +293,7 @@ public interface ParkingService {
 - 애니메이션 진행 중에는 입차·출차 버튼을 비활성화하여 추가 요청을 받지 않는다.
 - 출차 시 백엔드의 공간은 `exit()` 호출 즉시 해제되지만, 프론트엔드는 `Receipt`의 `slotId`와 `type`으로 애니메이션이 끝날 때까지 차량을 임시로 그린다.
 - 애니메이션 종료 후 `getSlots()`를 다시 호출하여 화면을 백엔드 상태와 동기화한다.
+- 경과 시간과 예상 요금이 최신 상태로 보이도록, 애니메이션 중이 아닐 때 30초마다 `getSlots()`와 `getHistory()`를 다시 호출하여 화면을 갱신한다.
 
 ### 5.4 차량 이동 경로
 
@@ -362,21 +378,25 @@ classDiagram
     class LotPanel {
         -List~SlotInfo~ slots
         -Map~String, Rectangle~ slotBounds
-        -Map~VehicleType, BufferedImage~ spriteCache
+        -Map~String, BufferedImage~ spriteCache
         -Timer animationTimer
         -List~Point~ animationPath
         -String selectedSlotId
+        -SlotInfo detailInfo
+        +LotPanel(Consumer~String~ onVehicleClick, Consumer~String~ onExitRequest)
         +updateSlots(List~SlotInfo~ slots) void
         +highlight(String slotId) void
         +showDetail(SlotInfo info) void
         +playEnter(String slotId, VehicleType type, Runnable onFinish) void
         +playExit(String slotId, VehicleType type, Runnable onFinish) void
         +isAnimating() boolean
+        +getDetailPlate() String
+        +iconFor(VehicleType type)$ BufferedImage
         #paintComponent(Graphics g) void
         -findSlotAt(Point p) String
         -getEntryPath(String slotId) List~Point~
         -getExitPath(String slotId) List~Point~
-        -getSprite(VehicleType type) BufferedImage
+        -getSprite(VehicleType type, String slotId) BufferedImage
     }
     class SidebarPanel {
         -JTextField plateField
@@ -384,10 +404,12 @@ classDiagram
         -JButton enterButton
         -JButton exitButton
         -JButton searchButton
+        +SidebarPanel(BiConsumer~String, VehicleType~ onEnter, Consumer~String~ onExit, Consumer~String~ onSearch)
         +updateSummary(List~SlotInfo~ slots) void
         +updateRecentLogs(List~SlotInfo~ slots, List~Receipt~ history) void
         +isValidPlate(String plate) boolean
         +showInputError(String message) void
+        +showNotice(String message) void
         +setInputEnabled(boolean enabled) void
     }
 
@@ -400,7 +422,14 @@ classDiagram
         +getHistory() List~Receipt~
     }
 
-    class MockParkingService
+    class MockParkingService {
+        -Clock clock
+        +MockParkingService(Clock clock)
+    }
+
+    class Main {
+        +main(String[] args)$ void
+    }
 
     class ParkingServiceImpl {
         -List~ParkingSlot~ slots
@@ -409,7 +438,10 @@ classDiagram
         -HistoryRepository repository
         -Clock clock
         -boolean storageAvailable
+        -String storageError
         +ParkingServiceImpl(Clock clock)
+        +ParkingServiceImpl(Clock clock, Path directory)
+        +getStorageError() String
         +enter(String plate, VehicleType type) SlotInfo
         +exit(String plate) Receipt
         +getSlots() List~SlotInfo~
@@ -506,10 +538,13 @@ classDiagram
     class HistoryRepository {
         -Path historyPath
         -Path statePath
+        -Path journalPath
+        +HistoryRepository(Path directory)
         +loadHistory() List~Receipt~
         +loadState(List~ParkingSlot~ slots) void
         +saveState(List~ParkingSlot~ slots) void
         +saveExit(Receipt receipt, List~ParkingSlot~ slots) void
+        +recoverPendingExit() void
     }
 
     class ParkingException {
@@ -520,6 +555,8 @@ classDiagram
     ParkingFrame *-- SidebarPanel
 
     ParkingFrame --> ParkingService
+    Main ..> ParkingServiceImpl
+    Main ..> ParkingFrame
     ParkingService <|.. MockParkingService
     ParkingService <|.. ParkingServiceImpl
 
@@ -556,17 +593,18 @@ classDiagram
 | ---------------------- | ------------------------------------------------------------------------- |
 | ParkingFrame           | 메인 창, 패널 배치, ParkingService 주입 및 호출, 결과 및 오류 표시        |
 | LotPanel               | Graphics2D 기반 주차장 렌더링, 공간 식별자와 화면 좌표 매핑, 입·출차 이동 경로 계산, 차종별 도트 스프라이트 생성, Swing Timer 기반 이동 애니메이션, 차량 클릭 처리 및 상세 말풍선 표시 |
-| SidebarPanel           | 실시간 현황, 입력 영역(입차·출차·검색) 및 입력 형식 검증, 최근 입출차 기록 표시 |
+| SidebarPanel           | 실시간 현황, 입력 영역(입차·출차·검색) 및 입력 형식 검증, 오류 및 처리 결과 안내, 최근 입출차 기록 표시 |
 | ParkingService | 프론트엔드와 백엔드 사이의 공용 인터페이스 |
-| ParkingServiceImpl | 입·출차, 빈 공간 자동 배정, 중복 검사, 차량 검색, 현황 및 기록 조회 처리. Clock을 이용한 현재 시각 관리 |
-| MockParkingService | 실제 백엔드 완성 전 동일 인터페이스를 이용한 화면 검증 |
+| ParkingServiceImpl | 입·출차, 빈 공간 자동 배정, 중복 검사, 차량 검색, 현황 및 기록 조회 처리. Clock을 이용한 현재 시각 관리, 시작 시 저장 파일 오류 조회(`getStorageError()`) |
+| MockParkingService | 실제 백엔드 완성 전 동일 인터페이스를 이용한 화면 검증 (샘플 차량 포함, 파일 저장 없음) |
+| Main | 프로그램 시작점. ParkingServiceImpl을 생성하여 ParkingFrame에 주입하고 저장 파일 오류를 안내 |
 | Vehicle | 차량번호와 입차 시각 등 차량의 공통 정보 관리 |
 | Car, Truck, Motorcycle | Vehicle을 상속받으며 각 차량의 유형과 차종 이름을 반환 |
 | VehicleType | 승용차, 트럭, 이륜차를 구분하는 enum |
 | ParkingSlot | 개별 주차 공간의 식별자 및 차량 배정 상태 관리 |
 | SlotInfo, Receipt | 주차 상태와 출차 결과를 프론트엔드에 전달하는 조회용 데이터 |
 | FeeCalculator | 주차 시간 및 예상·최종 요금 계산 |
-| HistoryRepository | 완료된 출차 기록과 현재 주차 상태의 파일 저장 및 불러오기 |
+| HistoryRepository | 완료된 출차 기록과 현재 주차 상태의 파일 저장 및 불러오기, 미완료 출차 복구(`parking_exit.pending`) |
 | ParkingException | 규칙 위반 및 입·출차 처리 오류 전달 |
 
 ## 8. 예외 처리 및 검증 기준
@@ -587,6 +625,32 @@ classDiagram
 | 출차 기록 파일 읽기 실패 | 오류 안내 후 기존 파일 보호 및 추가 입·출차 제한 |
 | 주차 상태 파일 없음 | 빈 주차장으로 시작 |
 | 주차 상태 파일 읽기 실패 | 오류 안내 후 빈 주차장으로 시작하며, 기존 파일 보호를 위해 추가 입·출차를 제한한다. |
+| 출차 저장 중 비정상 종료 | 다음 실행 시 `parking_exit.pending`을 이용해 두 파일을 출차 이전 상태로 되돌린 뒤 정상 시작 |
+| 출차 복구 파일 손상 또는 복구 실패 | 원본 파일과 복구 파일을 보존하고 입·출차를 제한 |
+| 시작 시 저장 파일 오류 안내 | `Main`이 `getStorageError()`로 오류를 확인하여 경고 창을 표시한다. 이후 입·출차 요청은 "저장 파일 오류로 입·출차가 제한되었습니다." 메시지의 `ParkingException`으로 거부된다. |
+
+### 8.2 테스트 및 검증
+
+백엔드 기능은 `backendtest` 패키지의 main 메서드 기반 테스트로 검증한다. 각 테스트는 항목별로 PASS를 출력하며, 하나라도 실패하면 `AssertionError`로 중단된다.
+
+| 테스트 클래스 | 검증 항목 수 | 주요 검증 내용 |
+| --- | --- | --- |
+| VehicleTest | 3 | 차종별 `getType()`·`getDisplayName()` 반환값, 차량번호와 입차 시각 보관 |
+| ParkingSlotTest | 6 | 초기 빈 상태, 차량 배정·해제, 중복 배정 및 null 차량 배정 방지, 해제 후 재배정 |
+| FeeCalculatorTest | 13 | 0·29·30·31·40·41·60·120분 요금, 초 단위 버림, 날짜 변경, 음수 시간 및 역순 시각 거부 |
+| ParkingServiceTest | 26 | 40개 공간 생성과 정렬, 차종별 입차와 자동 배정, 공백 제거, 검색, 경과 시간·예상 요금 갱신, 중복·잘못된 번호판·null 거부, 만차, 출차 요금, 공간 재배정, 기록 정렬, 실패 시 상태 유지 |
+| HistoryRepositoryTest | 26 | 파일 없음 초기화, 입·출차 CSV 저장과 재실행 복원, 잘못된 CSV 거부와 원본 보호, 저장 실패 시 입·출차 거부와 상태 유지, 미완료 출차 복구, 복구 파일 손상 시 입·출차 제한 |
+
+화면 기능은 백엔드 구현체를 연결한 상태에서 다음 시나리오로 확인한다.
+
+| 시나리오 | 기대 결과 |
+| --- | --- |
+| 잘못된 형식의 번호판 입력 | 백엔드 호출 없이 입력창 아래에 빨간 안내 문구 표시 |
+| 정상 입차 | 배정 공간 안내 후 입구에서 배정 공간까지 이동, 이동 중 입력 버튼 비활성화 |
+| 중복 입차, 미등록 차량 출차, 만차 | 백엔드 예외 메시지를 빨간 안내 문구로 표시, 주차 상태 변화 없음 |
+| 차량 검색 및 차량 클릭 | 해당 공간 강조 및 말풍선(번호판, 입차 시각, 경과 시간, 예상 요금) 표시 |
+| 출차 (입력창 또는 말풍선) | 이용 시간과 요금 안내 후 출구까지 이동, 종료 후 공간이 빈 상태로 갱신 |
+| 프로그램 재실행 | 주차 중이던 차량과 출차 기록이 그대로 복원 |
 
 ## 9. 팀원별 역할 분담
 
@@ -602,7 +666,7 @@ classDiagram
 
 | 항목 | 현재 상태 |
 | --- | --- |
-| UML Class Diagram | 프론트엔드 및 백엔드 클래스의 주요 필드와 메서드 설계 완료. 실제 개발 과정에서 변경되는 클래스 구조 및 메서드를 반영할 예정 |
+| UML Class Diagram | 실제 구현 기준으로 필드와 메서드 반영 완료(v0.7). 이후 코드 변경 시 함께 갱신 |
 
 ### 10.2 변경 이력
 
@@ -614,3 +678,4 @@ classDiagram
 | v0.4 | 2026.11.27 | 요금 정책 확정 및 계산 예시 추가(2.4, FR-07), `Clock` 주입 방식 명시, 현재 주차 상태 저장·복원 확정 및 `parking_state.csv` 형식 추가(1.2, FR-12, NFR-06, 4.5, 8.1), 프론트엔드 클래스 필드·메서드 구체화(7장), 협의 사항 갱신 |
 | v0.5 | 2026.11.27 | Vehicle 상속 구조 개선 및 데이터 규격 수정(4.2), CSV 요금 예시 수정(4.5), 백엔드 클래스의 주요 필드 및 메서드 구체화와 다중성 추가(7장), 주요 클래스 역할 및 파일 저장 예외 처리 보완 |
 | v0.6 | 2026.11.30 | 핵심 기능 중심으로 범위 정리: 오늘 매출 표시 제외(1.4, FR-10), 프론트엔드 클래스를 6개에서 3개로 통합(`SlotLayout`·`SpriteFactory`·`AnimationController`를 `LotPanel`로 통합, 5.4·7장·7.1), 역할 분담 갱신 |
+| v0.7 | 2026.12.04 | 구현 결과 반영: 실행 화면 갱신(1.4), 출차 복구 파일과 저장 방식 추가(4.5), Mock에서 실제 구현체로의 통합 방식과 `getStorageError()` 명시(5.2), 30초 자동 갱신 추가(5.3), 클래스 다이어그램을 실제 코드 기준으로 갱신 및 `Main` 추가(7장, 7.1), 저장 오류 처리 보완(8.1), 테스트 및 검증 항목 추가(8.2) |
