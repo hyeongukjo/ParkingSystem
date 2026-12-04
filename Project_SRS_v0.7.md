@@ -391,7 +391,7 @@ classDiagram
         +playExit(String slotId, VehicleType type, Runnable onFinish) void
         +isAnimating() boolean
         +getDetailPlate() String
-        +iconFor(VehicleType type)$ BufferedImage
+        ~iconFor(VehicleType type)$ BufferedImage
         #paintComponent(Graphics g) void
         -findSlotAt(Point p) String
         -getEntryPath(String slotId) List~Point~
@@ -548,8 +548,9 @@ classDiagram
     }
 
     class ParkingException {
-        +ParkingException(String message)
-    }
+    +ParkingException(String message)
+    +ParkingException(String message, Throwable cause)
+}
 
     ParkingFrame *-- LotPanel
     ParkingFrame *-- SidebarPanel
