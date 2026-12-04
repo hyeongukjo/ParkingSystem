@@ -3,3 +3,5 @@ bin/
 .metadata/
 .DS_Store
 Thumbs.db
+parking_*.csv
+parking_exit.pending
