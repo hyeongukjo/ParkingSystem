@@ -5,3 +5,4 @@ bin/
 Thumbs.db
 parking_*.csv
 parking_exit.pending
+parking-*.tmp
