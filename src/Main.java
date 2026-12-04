@@ -7,8 +7,9 @@ import javax.swing.SwingUtilities;
 import java.time.Clock;
 
 /**
- * 프로그램 시작점. 백엔드 구현체(ParkingServiceImpl)를 만들어 화면(ParkingFrame)에 주입한다.
- * 화면 개발·검증용 임시 구현체로 바꾸려면 아래 한 줄을 new frontend.MockParkingService(clock)로 바꾸면 된다.
+ * 프로그램 시작점.
+ * 실제 백엔드 구현체를 생성하여 ParkingFrame에 주입하고,
+ * 프로그램 시작 시 저장 파일 오류를 안내한다.
  */
 public class Main {
     public static void main(String[] args) {
